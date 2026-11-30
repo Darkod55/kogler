@@ -43,6 +43,176 @@ document.addEventListener('alpine:init', () => {
     },
   }));
 
+  /**
+   * Homepage hero playlist. One clip uses the native loop.
+   * Two or three crossfade about a second before the current clip ends.
+   * Reduced motion stays on clip 1, paused, and does not advance.
+   */
+  Alpine.data('heroPlaylist', (count = 1) => ({
+    active: 0,
+    count: Number(count) > 0 ? Number(count) : 0,
+    playing: false,
+    reduced: false,
+    advancing: false,
+    lead: 1.15,
+
+    init() {
+      this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.playing = this.count > 0 && ! this.reduced;
+
+      if (! this.playing) {
+        this.clip(0)?.pause();
+      }
+
+      if (this.count > 1) {
+        this.prepare(1);
+      }
+    },
+
+    clip(index) {
+      return this.$refs[`clip${index}`] ?? null;
+    },
+
+    prepare(index) {
+      const el = this.clip(index);
+
+      if (! el || el.getAttribute('preload') === 'auto') {
+        return;
+      }
+
+      el.preload = 'auto';
+      el.setAttribute('preload', 'auto');
+      el.load();
+    },
+
+    onTime(event, index) {
+      if (this.count < 2 || this.reduced || ! this.playing || this.advancing || index !== this.active) {
+        return;
+      }
+
+      const el = event.currentTarget;
+
+      if (! el || ! Number.isFinite(el.duration) || el.duration <= this.lead || el.currentTime < 0.25) {
+        return;
+      }
+
+      if (el.duration - el.currentTime > this.lead) {
+        return;
+      }
+
+      this.advance();
+    },
+
+    onEnded(index) {
+      if (this.count < 2 || this.reduced || ! this.playing || this.advancing || index !== this.active) {
+        return;
+      }
+
+      this.advance();
+    },
+
+    advance() {
+      if (this.advancing || this.count < 2 || this.reduced || ! this.playing) {
+        return;
+      }
+
+      const outgoingIndex = this.active;
+      const next = (outgoingIndex + 1) % this.count;
+      const incoming = this.clip(next);
+
+      if (! incoming) {
+        return;
+      }
+
+      this.advancing = true;
+      this.handoff = (this.handoff || 0) + 1;
+      const handoff = this.handoff;
+      this.prepare((next + 1) % this.count);
+      incoming.pause();
+
+      try {
+        if (incoming.currentTime > 0.05) {
+          incoming.currentTime = 0;
+        }
+      } catch (error) {
+        // A seek can throw before metadata is ready. play() still starts at 0.
+      }
+
+      const reveal = () => {
+        if (! this.playing || this.active !== outgoingIndex) {
+          return;
+        }
+
+        this.active = next;
+        this.advancing = false;
+
+        window.setTimeout(() => {
+          if (this.active === outgoingIndex) {
+            return;
+          }
+
+          const outgoing = this.clip(outgoingIndex);
+
+          if (outgoing && ! outgoing.paused) {
+            outgoing.pause();
+          }
+        }, 1000);
+      };
+
+      incoming.addEventListener('playing', reveal, { once: true });
+
+      const pending = incoming.play();
+
+      if (pending && typeof pending.then === 'function') {
+        pending.then(() => {
+          if (! incoming.paused) {
+            reveal();
+          }
+        }).catch(() => {
+          incoming.removeEventListener('playing', reveal);
+          this.advancing = false;
+        });
+      }
+
+      window.setTimeout(() => {
+        if (handoff !== this.handoff) {
+          return;
+        }
+
+        if (this.advancing && this.active === outgoingIndex) {
+          this.advancing = false;
+        }
+      }, 1500);
+    },
+
+    toggle() {
+      const el = this.clip(this.active) ?? this.clip(0);
+
+      if (! el) {
+        return;
+      }
+
+      if (this.playing) {
+        for (let i = 0; i < this.count; i += 1) {
+          this.clip(i)?.pause();
+        }
+
+        this.playing = false;
+        this.advancing = false;
+
+        return;
+      }
+
+      this.playing = true;
+
+      const pending = el.play();
+
+      if (pending && typeof pending.catch === 'function') {
+        pending.catch(() => {});
+      }
+    },
+  }));
+
   Alpine.store('fitment', {
     make: '',
     model: null,

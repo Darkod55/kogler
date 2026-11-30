@@ -1,84 +1,114 @@
 {{--
   Homepage hero. Sits under the site header. The capabilities row follows
-  in the front-page template. Title, intro, video and poster are ACF fields
-  on the front page when that plugin is installed.
+  in the front-page template. Title and intro are ACF fields on the front
+  page when that plugin is installed.
+
+  Playlist videos are Media Library attachment IDs. Set them in $videoIds
+  below (video 1, video 2, video 3). Optional posters are $posterIds in the
+  same order. 0, a missing attachment, or a non-video is skipped.
 --}}
 @php
     $line1 = \App\helpers()->pageField('hero_title_line_1', 'Sleep Better');
     $line2 = \App\helpers()->pageField('hero_title_line_2', 'Drive Safer.');
     $intro = \App\helpers()->pageField('hero_intro', 'Premium truck mattresses and heavy-duty parts from America’s trusted manufacturer. Serving 500+ fleets nationwide with next-day shipping.');
 
-    $mediaUrl = static function ($value): string {
-        if (is_array($value)) {
-            if (! empty($value['url']) && is_string($value['url'])) {
-                return $value['url'];
-            }
+    // TODO: set video 1 to its Media Library attachment ID.
+    // While it stays 0, the homepage mp4 below plays so the hero is not blank.
+    // Leave video 2 and video 3 at 0 until those files are in the library.
+    $videoIds = [0, 0, 0];
 
-            $id = (int) ($value['ID'] ?? $value['id'] ?? 0);
+    // Optional poster image ID for the video in the same slot. 0 means none.
+    // Video 1 keeps the current cover while its poster ID is 0.
+    $posterIds = [0, 0, 0];
 
-            if ($id > 0 && function_exists('wp_get_attachment_url')) {
-                $url = wp_get_attachment_url($id);
-
-                return is_string($url) ? $url : '';
-            }
+    $attachmentUrl = static function (int $id, string $prefix): string {
+        if ($id < 1 || ! function_exists('wp_get_attachment_url') || ! function_exists('get_post_mime_type')) {
+            return '';
         }
 
-        if (is_numeric($value) && function_exists('wp_get_attachment_url')) {
-            $url = wp_get_attachment_url((int) $value);
+        $mime = (string) get_post_mime_type($id);
 
-            return is_string($url) ? $url : '';
+        if ($mime === '' || ! str_starts_with($mime, $prefix)) {
+            return '';
         }
 
-        return is_string($value) ? $value : '';
+        $url = wp_get_attachment_url($id);
+
+        return is_string($url) ? $url : '';
     };
 
-    $videoUrl = function_exists('content_url')
+    $fallbackVideo = function_exists('content_url')
         ? content_url('uploads/2026/11/kogler-new-video-homepage.mp4')
         : '';
-    $posterUrl = function_exists('content_url')
+    $fallbackPoster = function_exists('content_url')
         ? content_url('uploads/2026/11/kogler-new-video-homepage-cover.webp')
         : '';
 
-    if (function_exists('get_field')) {
-        $video = $mediaUrl(get_field('hero_video'));
-        $poster = $mediaUrl(get_field('hero_video_poster'));
+    $clips = [];
 
-        if ($video !== '') {
-            $videoUrl = $video;
+    foreach ($videoIds as $index => $id) {
+        $id = (int) $id;
+        $src = $attachmentUrl($id, 'video/');
+        $usingFallback = false;
+
+        if ($src === '' && $index === 0 && $id === 0) {
+            $src = $fallbackVideo;
+            $usingFallback = true;
         }
 
-        if ($poster !== '') {
-            $posterUrl = $poster;
+        if ($src === '') {
+            continue;
         }
+
+        $posterId = (int) ($posterIds[$index] ?? 0);
+        $poster = $attachmentUrl($posterId, 'image/');
+
+        if ($poster === '' && $usingFallback && $posterId === 0) {
+            $poster = $fallbackPoster;
+        }
+
+        $clips[] = [
+            'src' => $src,
+            'poster' => $poster,
+        ];
     }
 
+    $clipCount = count($clips);
+    $posterUrl = $clips[0]['poster'] ?? ($videoIds[0] === 0 ? $fallbackPoster : '');
     $shopUrl = function_exists('home_url') ? home_url('/shop/') : '/shop/';
 @endphp
 <section
   class="relative overflow-hidden bg-darker-blue text-white"
   style="height: calc(100vh - var(--site-header-h, 7rem)); height: calc(100svh - var(--site-header-h, 7rem));"
-  x-data="{ playing: ! window.matchMedia('(prefers-reduced-motion: reduce)').matches }"
-  x-init="if (! playing && $refs.vid) { $refs.vid.pause() }"
+  x-data="heroPlaylist({{ (int) $clipCount }})"
 >
   <div
     class="absolute inset-0 bg-darker-blue bg-cover bg-center"
     @if ($posterUrl !== '') style="background-image: url('{{ esc_url($posterUrl) }}')" @endif
   >
-    @if ($videoUrl !== '')
+    @foreach ($clips as $index => $clip)
       <video
-        x-ref="vid"
-        class="absolute inset-0 h-full w-full object-cover"
-        src="{{ esc_url($videoUrl) }}"
-        @if ($posterUrl !== '') poster="{{ esc_url($posterUrl) }}" @endif
-        autoplay
+        x-ref="clip{{ $index }}"
+        class="absolute inset-0 h-full w-full object-cover{{ $clipCount > 1 ? ' transition-opacity duration-1000 motion-reduce:transition-none' : '' }}"
+        @if ($clipCount > 1)
+          style="opacity: {{ $index === 0 ? '1' : '0' }}; z-index: {{ $index === 0 ? '10' : '0' }}"
+          :style="{ opacity: active === {{ (int) $index }} ? 1 : 0, zIndex: active === {{ (int) $index }} ? 10 : 0 }"
+        @endif
+        src="{{ esc_url($clip['src']) }}"
+        @if ($clip['poster'] !== '') poster="{{ esc_url($clip['poster']) }}" @endif
+        @if ($index === 0) autoplay @endif
         muted
-        loop
         playsinline
-        preload="metadata"
+        @if ($clipCount === 1) loop @endif
+        preload="{{ $clipCount === 1 ? 'metadata' : ($index <= 1 ? 'auto' : 'none') }}"
+        @if ($clipCount > 1)
+          x-on:timeupdate="onTime($event, {{ (int) $index }})"
+          x-on:ended="onEnded({{ (int) $index }})"
+        @endif
         aria-hidden="true"
         tabindex="-1"
       ></video>
-    @endif
+    @endforeach
   </div>
 
   <div class="relative z-10 flex h-full flex-col justify-end px-clamp pb-16 min-[641px]:pb-[88px]">
@@ -106,7 +136,7 @@
           <button
             type="button"
             class="grid size-12 place-items-center rounded-full border-[1.5px] border-white/55 text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            @click="if (! $refs.vid) return; playing ? $refs.vid.pause() : $refs.vid.play(); playing = ! playing"
+            @click="toggle()"
             :aria-label="playing ? 'Pause background video' : 'Play background video'"
             :aria-pressed="(! playing).toString()"
           >
