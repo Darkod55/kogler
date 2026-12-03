@@ -48,11 +48,10 @@
     </form>
 
     {{--
-      Desktop is a two-column grid. A flex row with items-start made the
-      map column only as tall as the map, and the sticky top offset was
-      applied straight away, so the map started below the first card.
-      The grid row stretches with the cards. The map sticks inside that
-      tall column. Nothing between the map and the page scrolls or clips.
+      The map canvas is a separate div from the sticky box. The Maps
+      JavaScript API sets position:relative and overflow:hidden on the
+      element it is given. Those inline styles beat the sticky class, and
+      the top offset then pushes that relative box down by the header height.
     --}}
     <div class="mt-8 grid grid-cols-1 gap-6" :class="showMap && 'min-[1000px]:grid-cols-2'">
       <div class="order-2 min-w-0 min-[1000px]:order-1">
@@ -81,12 +80,14 @@
       </div>
 
       <div class="order-1 min-w-0 min-[1000px]:order-2" x-show="showMap" x-cloak>
-        <div
-          class="h-[260px] w-full overflow-hidden rounded-3xl bg-light-blue min-[1000px]:sticky min-[1000px]:top-[calc(var(--site-header-h,7rem)+1rem)] min-[1000px]:h-[calc(100svh-var(--site-header-h,7rem)-2rem)]"
-          x-ref="map"
-          role="region"
-          aria-label="{{ __('Map', 'sage') }}"
-        ></div>
+        <div class="h-[260px] w-full min-[1000px]:sticky min-[1000px]:top-[calc(var(--site-header-h,7rem)+1rem)] min-[1000px]:h-[calc(100svh-var(--site-header-h,7rem)-2rem)]">
+          <div
+            class="h-full w-full overflow-hidden rounded-3xl bg-light-blue"
+            x-ref="map"
+            role="region"
+            aria-label="{{ __('Map', 'sage') }}"
+          ></div>
+        </div>
       </div>
     </div>
   </div>
