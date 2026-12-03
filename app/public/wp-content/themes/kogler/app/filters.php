@@ -788,6 +788,103 @@ add_action('acf/init', function () {
             ],
         ],
     ]);
+
+    acf_add_local_field_group([
+        'key' => 'group_kogler_distributor_location',
+        'title' => __('Distributor Location Details', 'sage'),
+        'fields' => [
+            [
+                'key' => 'field_kogler_location_name',
+                'label' => __('Location Name', 'sage'),
+                'name' => 'location_name',
+                'type' => 'text',
+                'instructions' => __('Branch name from the Location column, for example Shorewood.', 'sage'),
+            ],
+            [
+                'key' => 'field_kogler_location_street',
+                'label' => __('Street Address', 'sage'),
+                'name' => 'street_address',
+                'type' => 'text',
+            ],
+            [
+                'key' => 'field_kogler_location_city',
+                'label' => __('City', 'sage'),
+                'name' => 'city',
+                'type' => 'text',
+            ],
+            [
+                'key' => 'field_kogler_location_state',
+                'label' => __('State', 'sage'),
+                'name' => 'state',
+                'type' => 'text',
+                'instructions' => __('Use the 2-letter uppercase code.', 'sage'),
+            ],
+            [
+                'key' => 'field_kogler_location_zip',
+                'label' => __('ZIP', 'sage'),
+                'name' => 'zip',
+                'type' => 'text',
+                'instructions' => __('Keep leading zeros, for example 01090.', 'sage'),
+            ],
+            [
+                'key' => 'field_kogler_location_phone',
+                'label' => __('Phone', 'sage'),
+                'name' => 'phone',
+                'type' => 'text',
+                'instructions' => __('Use the format (XXX) XXX-XXXX.', 'sage'),
+            ],
+            [
+                'key' => 'field_kogler_location_type',
+                'label' => __('Type', 'sage'),
+                'name' => 'location_type',
+                'type' => 'text',
+                'instructions' => __('The sheet\'s Type column, kept as entered. Values mix dealer brands and facility kinds.', 'sage'),
+            ],
+            [
+                'key' => 'field_kogler_location_map',
+                'label' => __('Map Location', 'sage'),
+                'name' => 'map_location',
+                'type' => 'google_map',
+                'instructions' => __('Stores the address, latitude, and longitude. A Google Maps API key is required in ACF → Settings.', 'sage'),
+                'center_lat' => '39.8',
+                'center_lng' => '-98.6',
+                'zoom' => 4,
+                'height' => 300,
+            ],
+            [
+                'key' => 'field_kogler_location_import_notes',
+                'label' => __('Import Notes', 'sage'),
+                'name' => 'import_notes',
+                'type' => 'textarea',
+                'rows' => 3,
+                'new_lines' => '',
+                'instructions' => __('Internal notes from the sheet, for example "Assumed match - confirm". Not shown on the site.', 'sage'),
+            ],
+            [
+                'key' => 'field_kogler_location_source_row',
+                'label' => __('Source Row', 'sage'),
+                'name' => 'source_row',
+                'type' => 'number',
+                'readonly' => 1,
+                'step' => 1,
+                'min' => 1,
+                'instructions' => __('Spreadsheet row number. Re-imports update the location with this number instead of creating a new one.', 'sage'),
+            ],
+        ],
+        'location' => [
+            [
+                [
+                    'param' => 'post_type',
+                    'operator' => '==',
+                    'value' => 'distributor_location',
+                ],
+            ],
+        ],
+        'position' => 'normal',
+        'style' => 'default',
+        'label_placement' => 'top',
+        'show_in_rest' => 1,
+    ]);
 });
 
 add_filter('acf/location/rule_types', function ($choices) {
