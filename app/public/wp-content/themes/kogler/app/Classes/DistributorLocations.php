@@ -37,9 +37,19 @@ if (! class_exists(__NAMESPACE__ . '\\DistributorLocations')) {
 
         private static $instance;
 
+        private bool $frontBlocked = false;
+
         protected function __construct()
         {
             add_action('init', [$this, 'register'], 0);
+            add_filter('rest_pre_dispatch', [$this, 'guardRest'], 10, 3);
+            add_action('template_redirect', [$this, 'blockFrontEnd']);
+            add_action('pre_get_posts', [$this, 'keepOutOfSearch']);
+            add_filter('wp_robots', [$this, 'robots']);
+            add_filter('wp_sitemaps_post_types', [$this, 'dropPostTypeFromSitemaps']);
+            add_filter('wp_sitemaps_taxonomies', [$this, 'dropTaxonomyFromSitemaps']);
+            add_filter('rank_math/sitemap/exclude_post_type', [$this, 'excludeFromRankMath'], 10, 2);
+            add_filter('rank_math/sitemap/exclude_taxonomy', [$this, 'excludeTaxonomyFromRankMath'], 10, 2);
 
             if (defined('WP_CLI') && WP_CLI) {
                 \WP_CLI::add_command('kogler import-distributors', [$this, 'import'], [
@@ -122,6 +132,485 @@ if (! class_exists(__NAMESPACE__ . '\\DistributorLocations')) {
                 'rewrite' => false,
                 'query_var' => false,
             ]);
+        }
+
+        /**
+         * Published branches for the finder. import_notes and source_row stay off the page.
+         *
+         * @return array{key: string, locations: array<int, array<string, mixed>>, states: array<int, string>, distributors: array<int, string>}
+         */
+        public function finderData(): array
+        {
+            $locations = [];
+
+            if (function_exists('get_posts')) {
+                $posts = get_posts([
+                    'post_type' => self::POST_TYPE,
+                    'post_status' => 'publish',
+                    'posts_per_page' => -1,
+                    'orderby' => 'ID',
+                    'order' => 'ASC',
+                    'no_found_rows' => true,
+                    'update_post_term_cache' => true,
+                    'suppress_filters' => true,
+                ]);
+
+                $ids = [];
+
+                foreach ($posts as $post) {
+                    if ($post instanceof \WP_Post) {
+                        $ids[] = (int) $post->ID;
+                    }
+                }
+
+                $groupsByPost = $this->groupsByPost($ids);
+
+                foreach ($posts as $post) {
+                    if (! $post instanceof \WP_Post) {
+                        continue;
+                    }
+
+                    $id = (int) $post->ID;
+                    $map = $this->rawField($id, 'map_location');
+                    $lat = null;
+                    $lng = null;
+
+                    if (is_array($map)) {
+                        $lat = $map['lat'] ?? null;
+                        $lng = $map['lng'] ?? null;
+                    }
+
+                    $locations[] = self::presentLocation([
+                        'id' => $id,
+                        'name' => $this->rawField($id, 'location_name') ?: $post->post_title,
+                        'groups' => $groupsByPost[$id] ?? [],
+                        'street' => $this->rawField($id, 'street_address'),
+                        'city' => $this->rawField($id, 'city'),
+                        'state' => $this->rawField($id, 'state'),
+                        'zip' => $this->rawField($id, 'zip'),
+                        'phone' => $this->rawField($id, 'phone'),
+                        'lat' => $lat,
+                        'lng' => $lng,
+                    ]);
+                }
+            }
+
+            usort($locations, function (array $a, array $b): int {
+                return [$a['distributor'], $a['name'], $a['city']] <=> [$b['distributor'], $b['name'], $b['city']];
+            });
+
+            $states = [];
+            $distributors = $this->distributorNames();
+
+            foreach ($locations as $location) {
+                if ($location['state'] !== '') {
+                    $states[$location['state']] = $location['state'];
+                }
+            }
+
+            $states = array_values($states);
+            usort($states, 'strnatcasecmp');
+
+            return [
+                'key' => $this->mapsKey(),
+                'locations' => $locations,
+                'states' => $states,
+                'distributors' => $distributors,
+            ];
+        }
+
+        /**
+         * @param  array{id?: int, name?: string, groups?: array<int, string>, street?: string, city?: string, state?: string, zip?: string, phone?: string, lat?: mixed, lng?: mixed}  $input
+         * @return array{id: int, distributor: string, groups: array<int, string>, name: string, street: string, city: string, state: string, zip: string, address: string, phone: string, tel: string, lat: float|null, lng: float|null, directions: string}
+         */
+        public static function presentLocation(array $input): array
+        {
+            $groups = [];
+
+            foreach ($input['groups'] ?? [] as $group) {
+                $name = self::plainText((string) $group);
+
+                if ($name !== '' && ! in_array($name, $groups, true)) {
+                    $groups[] = $name;
+                }
+            }
+
+            usort($groups, 'strnatcasecmp');
+
+            $street = self::plainText((string) ($input['street'] ?? ''));
+            $city = self::plainText((string) ($input['city'] ?? ''));
+            $state = self::plainText((string) ($input['state'] ?? ''));
+            $zip = trim((string) ($input['zip'] ?? ''));
+            $phone = self::plainText((string) ($input['phone'] ?? ''));
+            $lat = self::coordinate($input['lat'] ?? null, -90, 90);
+            $lng = self::coordinate($input['lng'] ?? null, -180, 180);
+            $locality = trim($state . ($state !== '' && $zip !== '' ? ' ' : '') . $zip);
+            $cityLine = implode(', ', array_values(array_filter([$city, $locality], static fn (string $part): bool => $part !== '')));
+            $address = implode(', ', array_values(array_filter([$street, $cityLine], static fn (string $part): bool => $part !== '')));
+            $destination = ($lat !== null && $lng !== null) ? $lat . ',' . $lng : $address;
+
+            return [
+                'id' => (int) ($input['id'] ?? 0),
+                'distributor' => implode(', ', $groups),
+                'groups' => $groups,
+                'name' => self::plainText((string) ($input['name'] ?? '')),
+                'street' => $street,
+                'city' => $city,
+                'state' => $state,
+                'zip' => $zip,
+                'address' => $address,
+                'phone' => $phone,
+                'tel' => self::telHref($phone),
+                'lat' => $lat,
+                'lng' => $lng,
+                'directions' => $destination === '' ? '' : 'https://www.google.com/maps/dir/?api=1&destination=' . rawurlencode($destination),
+            ];
+        }
+
+        /**
+         * Anonymous visitors cannot read locations or distributor terms.
+         * Logged-in editors still can, which is what wp-admin uses.
+         *
+         * @param  mixed  $result
+         * @param  mixed  $server
+         * @param  mixed  $request
+         * @return mixed
+         */
+        public function guardRest($result, $server, $request)
+        {
+            unset($server);
+
+            if ($result !== null || ! is_object($request) || ! method_exists($request, 'get_route')) {
+                return $result;
+            }
+
+            if (! $this->isDistributorRestRoute((string) $request->get_route())) {
+                return $result;
+            }
+
+            if (is_user_logged_in() && current_user_can('edit_posts')) {
+                return $result;
+            }
+
+            $status = is_user_logged_in() ? 403 : 401;
+
+            return new \WP_Error(
+                'rest_forbidden',
+                __('Sorry, you are not allowed to do that.', 'sage'),
+                ['status' => $status]
+            );
+        }
+
+        public function blockFrontEnd(): void
+        {
+            if (is_admin()) {
+                return;
+            }
+
+            $blocked = (function_exists('is_singular') && is_singular(self::POST_TYPE))
+                || (function_exists('is_tax') && is_tax(self::TAXONOMY));
+
+            if (! $blocked) {
+                return;
+            }
+
+            $this->frontBlocked = true;
+
+            if (isset($GLOBALS['wp_query']) && $GLOBALS['wp_query'] instanceof \WP_Query) {
+                $GLOBALS['wp_query']->set_404();
+            }
+
+            status_header(404);
+            nocache_headers();
+
+            if (! headers_sent()) {
+                header('X-Robots-Tag: noindex, nofollow', true);
+            }
+        }
+
+        /**
+         * @param  \WP_Query  $query
+         */
+        public function keepOutOfSearch($query): void
+        {
+            if (is_admin() || ! $query instanceof \WP_Query || ! $query->is_search()) {
+                return;
+            }
+
+            $postType = $query->get('post_type');
+
+            if ($postType === 'any') {
+                $allowed = get_post_types(['exclude_from_search' => false]);
+                unset($allowed[self::POST_TYPE]);
+                $query->set('post_type', array_values($allowed));
+
+                return;
+            }
+
+            if ($postType === self::POST_TYPE) {
+                $query->set('post__in', [0]);
+
+                return;
+            }
+
+            if (is_array($postType) && in_array(self::POST_TYPE, $postType, true)) {
+                $query->set('post_type', array_values(array_diff($postType, [self::POST_TYPE])));
+            }
+        }
+
+        /**
+         * @param  array<string, bool|string>  $robots
+         * @return array<string, bool|string>
+         */
+        public function robots(array $robots): array
+        {
+            if ($this->frontBlocked) {
+                $robots['noindex'] = true;
+                $robots['nofollow'] = true;
+            }
+
+            return $robots;
+        }
+
+        /**
+         * @param  array<string, \WP_Post_Type>  $postTypes
+         * @return array<string, \WP_Post_Type>
+         */
+        public function dropPostTypeFromSitemaps(array $postTypes): array
+        {
+            unset($postTypes[self::POST_TYPE]);
+
+            return $postTypes;
+        }
+
+        /**
+         * @param  array<string, \WP_Taxonomy>  $taxonomies
+         * @return array<string, \WP_Taxonomy>
+         */
+        public function dropTaxonomyFromSitemaps(array $taxonomies): array
+        {
+            unset($taxonomies[self::TAXONOMY]);
+
+            return $taxonomies;
+        }
+
+        /**
+         * Rank Math passes either (false, post type) or the post-type list.
+         *
+         * @param  mixed  $exclude
+         * @param  mixed  $type
+         * @return mixed
+         */
+        public function excludeFromRankMath($exclude, $type = null)
+        {
+            return $this->excludeRankMathObject($exclude, $type, self::POST_TYPE);
+        }
+
+        /**
+         * @param  mixed  $exclude
+         * @param  mixed  $type
+         * @return mixed
+         */
+        public function excludeTaxonomyFromRankMath($exclude, $type = null)
+        {
+            return $this->excludeRankMathObject($exclude, $type, self::TAXONOMY);
+        }
+
+        /**
+         * @param  array<int, int>  $ids
+         * @return array<int, array<int, string>>
+         */
+        private function groupsByPost(array $ids): array
+        {
+            $grouped = [];
+
+            if ($ids === [] || ! function_exists('wp_get_object_terms')) {
+                return $grouped;
+            }
+
+            $terms = wp_get_object_terms($ids, self::TAXONOMY, ['fields' => 'all_with_object_id']);
+
+            if (! is_array($terms)) {
+                return $grouped;
+            }
+
+            foreach ($terms as $term) {
+                if (! is_object($term) || ! isset($term->object_id, $term->name)) {
+                    continue;
+                }
+
+                $grouped[(int) $term->object_id][] = (string) $term->name;
+            }
+
+            return $grouped;
+        }
+
+        /**
+         * @return array<int, string>
+         */
+        private function distributorNames(): array
+        {
+            if (! function_exists('get_terms')) {
+                return [];
+            }
+
+            $terms = get_terms([
+                'taxonomy' => self::TAXONOMY,
+                'hide_empty' => false,
+            ]);
+
+            if (! is_array($terms)) {
+                return [];
+            }
+
+            $names = [];
+
+            foreach ($terms as $term) {
+                if (! is_object($term) || ! isset($term->name)) {
+                    continue;
+                }
+
+                $name = self::plainText((string) $term->name);
+
+                if ($name !== '') {
+                    $names[$name] = $name;
+                }
+            }
+
+            $names = array_values($names);
+            usort($names, 'strnatcasecmp');
+
+            return $names;
+        }
+
+        private function mapsKey(): string
+        {
+            $key = '';
+
+            if (function_exists('acf_get_setting')) {
+                $key = trim((string) acf_get_setting('google_api_key'));
+            }
+
+            if ($key === '' && function_exists('get_option')) {
+                $key = trim((string) get_option('acf_google_api_key'));
+            }
+
+            return $key;
+        }
+
+        /**
+         * @return mixed
+         */
+        private function rawField(int $postId, string $name)
+        {
+            if (function_exists('get_field')) {
+                $value = get_field($name, $postId);
+
+                if ($value !== null && $value !== false && $value !== '') {
+                    return $value;
+                }
+            }
+
+            if (! function_exists('get_post_meta')) {
+                return '';
+            }
+
+            return get_post_meta($postId, $name, true);
+        }
+
+        private function isDistributorRestRoute(string $route): bool
+        {
+            $bases = [
+                '/wp/v2/' . self::POST_TYPE,
+                '/wp/v2/' . self::TAXONOMY,
+                '/acf/v3/' . self::POST_TYPE,
+                '/acf/v3/' . self::TAXONOMY,
+            ];
+
+            foreach ($bases as $base) {
+                if ($route === $base || str_starts_with($route, $base . '/')) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /**
+         * @param  mixed  $exclude
+         * @param  mixed  $type
+         * @return mixed
+         */
+        private function excludeRankMathObject($exclude, $type, string $name)
+        {
+            if (is_array($exclude) && $type === null) {
+                unset($exclude[$name]);
+
+                return $exclude;
+            }
+
+            if ($type === $name || $exclude === $name) {
+                return true;
+            }
+
+            return $exclude;
+        }
+
+        private static function plainText(string $value): string
+        {
+            $value = trim($value);
+
+            for ($i = 0; $i < 2; $i++) {
+                $decoded = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+                if ($decoded === $value) {
+                    break;
+                }
+
+                $value = $decoded;
+            }
+
+            $value = function_exists('wp_strip_all_tags') ? wp_strip_all_tags($value) : strip_tags($value);
+
+            return trim($value);
+        }
+
+        private static function coordinate(mixed $value, float $min, float $max): ?float
+        {
+            if ($value === null || $value === '' || $value === false) {
+                return null;
+            }
+
+            if (! is_numeric($value)) {
+                return null;
+            }
+
+            $number = (float) $value;
+
+            if (! is_finite($number) || $number < $min || $number > $max) {
+                return null;
+            }
+
+            return $number;
+        }
+
+        private static function telHref(string $phone): string
+        {
+            $digits = preg_replace('/\D+/', '', $phone) ?? '';
+
+            if ($digits === '') {
+                return '';
+            }
+
+            if (strlen($digits) === 10) {
+                return '+1' . $digits;
+            }
+
+            if (strlen($digits) === 11 && str_starts_with($digits, '1')) {
+                return '+' . $digits;
+            }
+
+            return '+' . $digits;
         }
 
         /**

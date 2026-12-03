@@ -1,0 +1,86 @@
+{{--
+  Find a Distributor — filters, cards, and map.
+  Locations are published distributor_location posts. Filtering happens
+  in the browser. The map uses the ACF Google Maps key and is omitted
+  when that key is missing or Maps does not load.
+--}}
+@php
+    $finder = \App\DistributorLocations::instance()->finderData();
+    $count = count($finder['locations']);
+    $countLabel = $count === 1 ? '1 location' : $count . ' locations';
+@endphp
+<section class="bg-light p-clamp-xl text-dark-blue" x-data="distributorFinder()" x-init="$nextTick(() => boot($refs.payload))">
+  <script type="application/json" x-ref="payload">
+    @json($finder)
+  </script>
+
+  <div class="container">
+    <form class="grid gap-4 min-[1000px]:grid-cols-[minmax(0,1.4fr)_minmax(8rem,0.6fr)_minmax(12rem,0.9fr)_auto] min-[1000px]:items-end" role="search" @submit.prevent>
+      <div>
+        <label class="block text-sm font-semibold" for="distributor-search">Search</label>
+        <input id="distributor-search" class="mt-2 w-full rounded-xl border border-dark-blue/10 bg-white px-4 py-3 text-dark-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="search" x-model="query" autocomplete="off">
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold" for="distributor-state">State</label>
+        <select id="distributor-state" class="mt-2 w-full rounded-xl border border-dark-blue/10 bg-white px-4 py-3 text-dark-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" x-model="state">
+          <option value="">State</option>
+          <template x-for="item in states" :key="item">
+            <option :value="item" x-text="item"></option>
+          </template>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold" for="distributor-group">Distributor</label>
+        <select id="distributor-group" class="mt-2 w-full rounded-xl border border-dark-blue/10 bg-white px-4 py-3 text-dark-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" x-model="distributor">
+          <option value="">Distributor</option>
+          <template x-for="item in distributors" :key="item">
+            <option :value="item" x-text="item"></option>
+          </template>
+        </select>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-4">
+        <button class="inline-flex items-center justify-center rounded-full border border-dark-blue/10 bg-white px-5 py-3 text-sm font-semibold text-dark-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="button" @click="clear()">Clear</button>
+        <p class="m-0 text-sm font-semibold" aria-live="polite" x-text="countLabel">{{ $countLabel }}</p>
+      </div>
+    </form>
+
+    <div class="mt-8 flex flex-col gap-6 min-[1000px]:flex-row min-[1000px]:items-start">
+      <div class="order-2 min-w-0 min-[1000px]:order-1 min-[1000px]:w-[26rem] min-[1000px]:shrink-0">
+        <div class="flex max-h-[70vh] flex-col gap-4 overflow-y-auto min-[1000px]:max-h-[640px]" id="distributor-results">
+          <template x-for="loc in visible" :key="loc.id">
+            <article
+              class="rounded-3xl bg-white p-6 outline outline-2 outline-offset-2"
+              :id="'distributor-card-' + loc.id"
+              :class="active === loc.id ? 'outline-primary' : 'outline-transparent'"
+              @click="select(loc.id)"
+            >
+              <p class="m-0 text-sm font-semibold text-primary" x-show="loc.distributor" x-text="loc.distributor"></p>
+              <h3 class="mb-2 mt-1 text-dark-blue" x-text="loc.name"></h3>
+              <p class="mb-4 text-dark-blue/80" x-show="loc.address" x-text="loc.address"></p>
+              <p class="mb-3" x-show="loc.phone && loc.tel">
+                <a class="font-semibold text-dark-blue no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="'tel:' + loc.tel" x-text="loc.phone" @click.stop></a>
+              </p>
+              <p class="m-0" x-show="loc.directions">
+                <a class="font-semibold text-primary no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="loc.directions" target="_blank" rel="noopener noreferrer" @click.stop>
+                  Directions<span class="sr-only"> {{ __('(opens in a new tab)', 'sage') }}</span>
+                </a>
+              </p>
+            </article>
+          </template>
+        </div>
+      </div>
+
+      <div class="order-1 min-w-0 min-[1000px]:order-2 min-[1000px]:flex-1" x-show="showMap" x-cloak>
+        <div
+          class="h-[260px] w-full overflow-hidden rounded-3xl bg-light-blue min-[1000px]:sticky min-[1000px]:top-[calc(var(--site-header-h,7rem)+1rem)] min-[1000px]:h-[640px]"
+          x-ref="map"
+          role="region"
+          aria-label="{{ __('Map', 'sage') }}"
+        ></div>
+      </div>
+    </div>
+  </div>
+</section>

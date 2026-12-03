@@ -12,6 +12,5 @@
   --}}
 
   @include('partials.find-a-distributor.hero')
-
-  {{-- Later: search, then results and map. --}}
+  @include('partials.find-a-distributor.results')
 @endsection
