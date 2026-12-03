@@ -47,18 +47,25 @@
       </div>
     </form>
 
-    <div class="mt-8 flex flex-col gap-6 min-[1000px]:flex-row min-[1000px]:items-start">
-      <div class="order-2 min-w-0 min-[1000px]:order-1 min-[1000px]:w-[26rem] min-[1000px]:shrink-0">
-        <div class="flex max-h-[70vh] flex-col gap-4 overflow-y-auto min-[1000px]:max-h-[640px]" id="distributor-results">
+    {{--
+      Desktop is a two-column grid. A flex row with items-start made the
+      map column only as tall as the map, and the sticky top offset was
+      applied straight away, so the map started below the first card.
+      The grid row stretches with the cards. The map sticks inside that
+      tall column. Nothing between the map and the page scrolls or clips.
+    --}}
+    <div class="mt-8 grid grid-cols-1 gap-6" :class="showMap && 'min-[1000px]:grid-cols-2'">
+      <div class="order-2 min-w-0 min-[1000px]:order-1">
+        <div class="grid grid-cols-1 gap-4 min-[1000px]:grid-cols-2" id="distributor-results">
           <template x-for="loc in visible" :key="loc.id">
             <article
-              class="rounded-3xl bg-white p-6 outline outline-2 outline-offset-2"
+              class="scroll-mt-[calc(var(--site-header-h,7rem)+1rem)] rounded-3xl bg-white p-6 outline outline-2 outline-offset-2"
               :id="'distributor-card-' + loc.id"
               :class="active === loc.id ? 'outline-primary' : 'outline-transparent'"
               @click="select(loc.id)"
             >
               <p class="m-0 text-sm font-semibold text-primary" x-show="loc.distributor" x-text="loc.distributor"></p>
-              <h3 class="mb-2 mt-1 text-dark-blue" x-text="loc.name"></h3>
+              <h6 class="mb-2 mt-1 text-dark-blue" x-text="loc.name"></h6>
               <p class="mb-4 text-dark-blue/80" x-show="loc.address" x-text="loc.address"></p>
               <p class="mb-3" x-show="loc.phone && loc.tel">
                 <a class="font-semibold text-dark-blue no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="'tel:' + loc.tel" x-text="loc.phone" @click.stop></a>
@@ -73,9 +80,9 @@
         </div>
       </div>
 
-      <div class="order-1 min-w-0 min-[1000px]:order-2 min-[1000px]:flex-1" x-show="showMap" x-cloak>
+      <div class="order-1 min-w-0 min-[1000px]:order-2" x-show="showMap" x-cloak>
         <div
-          class="h-[260px] w-full overflow-hidden rounded-3xl bg-light-blue min-[1000px]:sticky min-[1000px]:top-[calc(var(--site-header-h,7rem)+1rem)] min-[1000px]:h-[640px]"
+          class="h-[260px] w-full overflow-hidden rounded-3xl bg-light-blue min-[1000px]:sticky min-[1000px]:top-[calc(var(--site-header-h,7rem)+1rem)] min-[1000px]:h-[calc(100svh-var(--site-header-h,7rem)-2rem)]"
           x-ref="map"
           role="region"
           aria-label="{{ __('Map', 'sage') }}"
