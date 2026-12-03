@@ -8,6 +8,8 @@
   Leadership did not render. Leadership shares whoWeAreHasLeadership.
   Pass $ctaBackground (a background utility) and $ctaPadTop (true or false)
   to override. Brand passes bg-light and false.
+  Pass $ctaSecondaryLabel and $ctaSecondaryUrl to replace the outline
+  button on the default panel only. Goliath and Outdoor keep their own.
 
   Goliath Steel passes $ctaVariant "goliath", plus $ctaId, $ctaLogo, and
   $ctaPhoto. That variant keeps this headline and the same two page links,
@@ -53,6 +55,8 @@
     }
 
     $distributorUrl = \App\Helpers\Helpers::instance()->pageUrlBySlug('find-a-distributor');
+    $secondaryLabel = $ctaSecondaryLabel ?? __('Find a Distributor', 'sage');
+    $secondaryUrl = $ctaSecondaryUrl ?? $distributorUrl;
     $amazonUrl = $ctaVariant === 'outdoor' ? \App\helpers()->outdoorAmazonUrl() : '';
 
     $ctaTopClass = $ctaPadTop ? 'pt-clamp-xl' : 'pt-0';
@@ -127,8 +131,8 @@
         <a class="btn btn-secondary max-[400px]:w-full" href="{{ $contactUrl }}">
           {{ __('Contact Us', 'sage') }}
         </a>
-        <a class="btn btn-brand-outline max-[400px]:w-full" href="{{ $distributorUrl }}">
-          {{ __('Find a Distributor', 'sage') }}
+        <a class="btn btn-brand-outline max-[400px]:w-full" href="{{ $secondaryUrl }}">
+          {{ $secondaryLabel }}
         </a>
       </div>
     </div>
