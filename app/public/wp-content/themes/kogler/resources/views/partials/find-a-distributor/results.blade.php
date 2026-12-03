@@ -18,7 +18,7 @@
     <form class="grid gap-4 min-[1000px]:grid-cols-[minmax(0,1.4fr)_minmax(8rem,0.6fr)_minmax(12rem,0.9fr)_auto] min-[1000px]:items-end" role="search" @submit.prevent>
       <div>
         <label class="block text-sm font-semibold" for="distributor-search">Search</label>
-        <input id="distributor-search" class="mt-2 w-full rounded-xl border border-dark-blue/10 bg-white px-4 py-3 text-dark-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="search" x-model="query" autocomplete="off">
+        <input id="distributor-search" class="mt-2 w-full rounded-xl border border-dark-blue/10 bg-white px-4 py-3 text-dark-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="search" placeholder="Find a Distributor" x-model="query" autocomplete="off">
       </div>
 
       <div>
