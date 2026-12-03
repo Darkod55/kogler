@@ -90,24 +90,28 @@
             ></div>
             <div
               x-ref="popup"
-              x-show="popup"
+              x-show="popupLocations.length"
               x-cloak
-              class="absolute z-20 w-[min(100%,16rem)] rounded-2xl border border-dark-blue/10 bg-white p-4 text-dark-blue"
+              class="absolute z-20 max-h-[70%] w-[min(100%,16rem)] overflow-y-auto rounded-2xl border border-dark-blue/10 bg-white p-4 text-dark-blue"
               @mouseenter="holdPopup()"
               @mouseleave="scheduleHidePopup()"
               @click.stop
             >
-              <p class="m-0 text-sm font-semibold text-primary" x-show="popup?.distributor" x-text="popup?.distributor"></p>
-              <h6 class="mb-2 mt-1 text-dark-blue" x-show="popup?.name" x-text="popup?.name"></h6>
-              <p class="mb-3 text-dark-blue/80" x-show="popup?.address" x-text="popup?.address"></p>
-              <p class="mb-3" x-show="popup?.phone && popup?.tel">
-                <a class="font-semibold text-dark-blue no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="'tel:' + (popup?.tel || '')" x-text="popup?.phone"></a>
-              </p>
-              <p class="m-0" x-show="popup?.directions">
-                <a class="font-semibold text-primary no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="popup?.directions || '#'" target="_blank" rel="noopener noreferrer">
-                  Directions<span class="sr-only"> {{ __('(opens in a new tab)', 'sage') }}</span>
-                </a>
-              </p>
+              <template x-for="loc in popupLocations" :key="loc.id">
+                <div class="border-t border-dark-blue/10 pt-3 first:border-t-0 first:pt-0">
+                  <p class="m-0 text-sm font-semibold text-primary" x-show="loc.distributor" x-text="loc.distributor"></p>
+                  <h6 class="mb-2 mt-1 text-dark-blue" x-show="loc.name" x-text="loc.name"></h6>
+                  <p class="mb-3 text-dark-blue/80" x-show="loc.address" x-text="loc.address"></p>
+                  <p class="mb-3" x-show="loc.phone && loc.tel">
+                    <a class="font-semibold text-dark-blue no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="'tel:' + loc.tel" x-text="loc.phone"></a>
+                  </p>
+                  <p class="m-0" x-show="loc.directions">
+                    <a class="font-semibold text-primary no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="loc.directions" target="_blank" rel="noopener noreferrer">
+                      Directions<span class="sr-only"> {{ __('(opens in a new tab)', 'sage') }}</span>
+                    </a>
+                  </p>
+                </div>
+              </template>
             </div>
           </div>
         </div>

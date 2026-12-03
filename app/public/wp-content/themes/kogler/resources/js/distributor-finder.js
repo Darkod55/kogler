@@ -36,6 +36,26 @@ export function popupPlacement(point, size, mapSize, gap = 12) {
   return { left, top, translateX, translateY };
 }
 
+/**
+ * Fit the map only when the visible set changes. A user zoom or a cluster
+ * click must not be pulled back out by a later resize.
+ */
+export function shouldFitMap(reason) {
+  return reason === 'filter';
+}
+
+/**
+ * Advanced cluster markers ignore clicks unless this is set. Legacy markers
+ * do not have the property and are already clickable.
+ */
+export function enableClusterMarkerClick(marker) {
+  if (marker && 'gmpClickable' in marker) {
+    marker.gmpClickable = true;
+  }
+
+  return marker;
+}
+
 export function filterLocations(locations, query, state, distributor) {
   const q = String(query || '').trim().toLowerCase();
   const digits = q.replace(/\D/g, '');
@@ -118,6 +138,7 @@ export function registerDistributorFinder(Alpine) {
     clusterer: null,
     markerById: null,
     popup: null,
+    popupLocations: [],
     popupPinned: false,
     popupMarker: null,
     hideTimer: null,
@@ -166,8 +187,22 @@ export function registerDistributorFinder(Alpine) {
     },
 
     openPopup(location, marker, pinned) {
+      this.showLocations([location], marker, pinned);
+    },
+
+    openCluster(locations, marker) {
+      this.ignoreMapClick = true;
+      const ordered = [...locations].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      this.showLocations(ordered, marker, true);
+      window.setTimeout(() => {
+        this.ignoreMapClick = false;
+      }, 0);
+    },
+
+    showLocations(locations, marker, pinned) {
       window.clearTimeout(this.hideTimer);
-      this.popup = location;
+      this.popupLocations = locations;
+      this.popup = locations.length === 1 ? locations[0] : null;
       this.popupMarker = marker;
       this.popupPinned = pinned;
       this.$nextTick(() => this.placePopup());
@@ -189,6 +224,7 @@ export function registerDistributorFinder(Alpine) {
     hidePopup() {
       window.clearTimeout(this.hideTimer);
       this.popup = null;
+      this.popupLocations = [];
       this.popupPinned = false;
       this.popupMarker = null;
     },
@@ -198,7 +234,7 @@ export function registerDistributorFinder(Alpine) {
       const projection = this.projector?.getProjection?.();
       const marker = this.popupMarker;
 
-      if (!el || !projection || !marker || !this.popup) {
+      if (!el || !projection || !marker || this.popupLocations.length === 0) {
         return;
       }
 
@@ -208,7 +244,8 @@ export function registerDistributorFinder(Alpine) {
         return;
       }
 
-      const point = projection.fromLatLngToContainerPixel(marker.getPosition());
+      const position = typeof marker.getPosition === 'function' ? marker.getPosition() : marker.position;
+      const point = position ? projection.fromLatLngToContainerPixel(position) : null;
 
       if (!point) {
         return;
@@ -264,7 +301,14 @@ export function registerDistributorFinder(Alpine) {
     async initMap() {
       try {
         await loadGoogleMaps(this.apiKey);
-        const { MarkerClusterer } = await import('@googlemaps/markerclusterer');
+        const { DefaultRenderer, MarkerClusterer } = await import('@googlemaps/markerclusterer');
+        const finder = this;
+
+        class ClickableClusterRenderer extends DefaultRenderer {
+          render(cluster, stats, map) {
+            return enableClusterMarkerClick(super.render(cluster, stats, map));
+          }
+        }
         const canvas = this.$refs.map;
 
         if (! canvas || ! window.google?.maps?.Map) {
@@ -279,6 +323,7 @@ export function registerDistributorFinder(Alpine) {
           fullscreenControl: true,
         });
         this.markerById = new Map();
+        this.locationByMarker = new Map();
         this.projector = new window.google.maps.OverlayView();
         this.projector.onAdd = () => {};
         this.projector.onRemove = () => {};
@@ -315,9 +360,25 @@ export function registerDistributorFinder(Alpine) {
             }, 0);
           });
           this.markerById.set(location.id, marker);
+          this.locationByMarker.set(marker, location);
         });
 
-        this.clusterer = new MarkerClusterer({ map: this.map, markers: [] });
+        this.clusterer = new MarkerClusterer({
+          map: this.map,
+          markers: [],
+          renderer: new ClickableClusterRenderer(),
+          onClusterClick: (_event, cluster) => {
+            const locations = (cluster.markers || [])
+              .map((item) => finder.locationByMarker.get(item))
+              .filter(Boolean);
+
+            if (locations.length === 0) {
+              return;
+            }
+
+            finder.openCluster(locations, cluster.marker);
+          },
+        });
         this.mapReady = true;
         this.mapWidth = canvas.clientWidth;
         this.mapHeight = canvas.clientHeight;
@@ -339,7 +400,7 @@ export function registerDistributorFinder(Alpine) {
         this.active = 0;
       }
 
-      if (this.popup && ! this.visible.some((location) => location.id === this.popup.id)) {
+      if (this.popupLocations.length > 0 && ! this.popupLocations.some((location) => this.visible.some((item) => item.id === location.id))) {
         this.hidePopup();
       }
 
@@ -359,7 +420,9 @@ export function registerDistributorFinder(Alpine) {
         this.clusterer.addMarkers(markers);
       }
 
-      this.fit(markers);
+      if (shouldFitMap('filter')) {
+        this.fit(markers);
+      }
     },
 
     onMapResize() {
@@ -379,18 +442,6 @@ export function registerDistributorFinder(Alpine) {
       this.mapWidth = width;
       this.mapHeight = height;
       window.google.maps.event.trigger(this.map, 'resize');
-
-      const markers = [];
-
-      this.visible.forEach((location) => {
-        const marker = this.markerById?.get(location.id);
-
-        if (marker) {
-          markers.push(marker);
-        }
-      });
-
-      this.fit(markers);
       this.placePopup();
     },
 
