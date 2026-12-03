@@ -3,6 +3,8 @@
  * an ACF Google Maps key is present, and the list still works if Maps does not.
  */
 
+import { loadZipCentroids } from './zip-centroids.js';
+
 /**
  * Keep the popup inside the map box. Prefer above the pin, then below,
  * and shift sideways when the pin is near an edge.
@@ -57,6 +59,9 @@ export function enableClusterMarkerClick(marker) {
 }
 
 export const CARD_BATCH = 10;
+
+const EARTH_MILES = 3958.7613;
+const NEARBY_ZOOM_SPAN = 0.05;
 
 /**
  * How many cards to draw. A pin past the current page reveals whole
@@ -115,6 +120,140 @@ export function filterLocations(locations, query, state, distributor) {
   });
 }
 
+/**
+ * Great-circle distance in statute miles.
+ */
+export function distanceMiles(fromLat, fromLng, toLat, toLng) {
+  const radians = Math.PI / 180;
+  const latDelta = (toLat - fromLat) * radians;
+  const lngDelta = (toLng - fromLng) * radians;
+  const lat1 = fromLat * radians;
+  const lat2 = toLat * radians;
+  const chord = Math.sin(latDelta / 2) ** 2
+    + Math.cos(lat1) * Math.cos(lat2) * Math.sin(lngDelta / 2) ** 2;
+
+  return 2 * EARTH_MILES * Math.asin(Math.min(1, Math.sqrt(chord)));
+}
+
+/**
+ * A functional distance label. Empty when there is no distance.
+ */
+export function formatMiles(miles) {
+  const value = Number(miles);
+
+  if (!Number.isFinite(value) || value < 0) {
+    return '';
+  }
+
+  if (value < 0.1) {
+    return '< 0.1 mi';
+  }
+
+  if (value < 10) {
+    return `${value.toFixed(1)} mi`;
+  }
+
+  return `${Math.round(value)} mi`;
+}
+
+/**
+ * Nearest located rows first. Rows with no coordinates stay in their
+ * existing order, after every row that can be ranked.
+ */
+export function orderByDistance(locations, origin) {
+  if (!origin || typeof origin.lat !== 'number' || typeof origin.lng !== 'number') {
+    return locations;
+  }
+
+  const ranked = [];
+  const unranked = [];
+
+  locations.forEach((location) => {
+    if (typeof location.lat !== 'number' || typeof location.lng !== 'number') {
+      unranked.push(location);
+
+      return;
+    }
+
+    ranked.push({
+      location,
+      miles: distanceMiles(origin.lat, origin.lng, location.lat, location.lng),
+    });
+  });
+
+  ranked.sort((a, b) => a.miles - b.miles || String(a.location.name).localeCompare(String(b.location.name)));
+
+  return [
+    ...ranked.map(({ location, miles }) => ({ ...location, miles })),
+    ...unranked,
+  ];
+}
+
+/**
+ * The entered ZIP plus the nearest located results. The map frames this
+ * set so the first cards and their pins are in view.
+ */
+export function nearbyMapPoints(origin, locations, limit = CARD_BATCH) {
+  const points = [];
+
+  if (origin && typeof origin.lat === 'number' && typeof origin.lng === 'number') {
+    points.push({ lat: origin.lat, lng: origin.lng });
+  }
+
+  let added = 0;
+
+  locations.forEach((location) => {
+    if (added >= limit) {
+      return;
+    }
+
+    if (typeof location.lat !== 'number' || typeof location.lng !== 'number') {
+      return;
+    }
+
+    points.push({ lat: location.lat, lng: location.lng });
+    added += 1;
+  });
+
+  return points;
+}
+
+/**
+ * Frame a ZIP lookup. A tight cluster stays at street zoom instead of
+ * fitting down to a single rooftop. A wide set returns bounds.
+ */
+export function mapViewForPoints(points) {
+  if (!points.length) {
+    return { center: { lat: 39.8, lng: -98.6 }, zoom: 4 };
+  }
+
+  if (points.length === 1) {
+    return { center: points[0], zoom: 12 };
+  }
+
+  let south = Infinity;
+  let north = -Infinity;
+  let west = Infinity;
+  let east = -Infinity;
+
+  points.forEach((point) => {
+    south = Math.min(south, point.lat);
+    north = Math.max(north, point.lat);
+    west = Math.min(west, point.lng);
+    east = Math.max(east, point.lng);
+  });
+
+  const center = { lat: (south + north) / 2, lng: (west + east) / 2 };
+
+  if (north - south < NEARBY_ZOOM_SPAN && east - west < NEARBY_ZOOM_SPAN) {
+    return { center, zoom: 12 };
+  }
+
+  return {
+    bounds: { south, west, north, east },
+  };
+}
+
 let mapsPromise = null;
 
 function loadGoogleMaps(key) {
@@ -151,6 +290,10 @@ export function registerDistributorFinder(Alpine) {
     query: '',
     state: '',
     distributor: '',
+    zip: '',
+    origin: null,
+    zipNote: '',
+    zipRequest: 0,
     active: 0,
     drawn: CARD_BATCH,
     apiKey: '',
@@ -192,6 +335,9 @@ export function registerDistributorFinder(Alpine) {
         this.resetDrawn();
         this.syncMarkers();
       });
+      this.$watch('zip', () => {
+        this.onZipChange();
+      });
 
       this.$nextTick(() => this.watchListEnd());
 
@@ -202,7 +348,9 @@ export function registerDistributorFinder(Alpine) {
     },
 
     get visible() {
-      return filterLocations(this.locations, this.query, this.state, this.distributor);
+      const filtered = filterLocations(this.locations, this.query, this.state, this.distributor);
+
+      return orderByDistance(filtered, this.origin);
     },
 
     get countLabel() {
@@ -270,8 +418,100 @@ export function registerDistributorFinder(Alpine) {
       this.query = '';
       this.state = '';
       this.distributor = '';
+      this.zip = '';
       this.active = 0;
       this.hidePopup();
+      this.zipNote = '';
+      this.setOrigin(null);
+    },
+
+    padZip() {
+      const digits = String(this.zip || '').replace(/\D/g, '');
+
+      if (digits === '' || digits.length >= 5) {
+        return;
+      }
+
+      this.zip = digits.padStart(5, '0');
+    },
+
+    async onZipChange() {
+      const request = ++this.zipRequest;
+      const digits = String(this.zip || '').replace(/\D/g, '');
+
+      if (digits === '') {
+        this.zipNote = '';
+        this.setOrigin(null);
+
+        return;
+      }
+
+      if (digits.length < 5) {
+        this.zipNote = '';
+
+        return;
+      }
+
+      const code = digits.slice(0, 5);
+
+      if (this.zip !== code) {
+        this.zip = code;
+
+        return;
+      }
+
+      if (this.origin?.zip === code) {
+        this.zipNote = '';
+
+        return;
+      }
+
+      let table;
+
+      try {
+        table = await loadZipCentroids();
+      } catch (error) {
+        if (request !== this.zipRequest) {
+          return;
+        }
+
+        this.zipNote = 'ZIP lookup is unavailable';
+
+        return;
+      }
+
+      if (request !== this.zipRequest) {
+        return;
+      }
+
+      const point = table.get(code);
+
+      if (!point) {
+        this.zipNote = 'ZIP not found';
+
+        return;
+      }
+
+      this.zipNote = '';
+      this.setOrigin({ zip: code, lat: point.lat, lng: point.lng });
+    },
+
+    setOrigin(origin) {
+      const previous = this.origin?.zip || '';
+      const next = origin?.zip || '';
+
+      this.origin = origin;
+
+      if (previous === next) {
+        return;
+      }
+
+      this.resetDrawn();
+      this.syncMarkers();
+    },
+
+    milesLabel(miles) {
+      return formatMiles(miles);
     },
 
     openPopup(location, marker, pinned) {
@@ -514,6 +754,25 @@ export function registerDistributorFinder(Alpine) {
       }
     },
 
+    showView(view) {
+      if (! this.map || ! view) {
+        return;
+      }
+
+      if (view.bounds && window.google?.maps?.LatLngBounds) {
+        const bounds = new window.google.maps.LatLngBounds(
+          { lat: view.bounds.south, lng: view.bounds.west },
+          { lat: view.bounds.north, lng: view.bounds.east },
+        );
+        this.map.fitBounds(bounds, 48);
+
+        return;
+      }
+
+      this.map.setCenter(view.center);
+      this.map.setZoom(view.zoom);
+    },
+
     onMapResize() {
       const canvas = this.$refs.map;
 
@@ -536,6 +795,12 @@ export function registerDistributorFinder(Alpine) {
 
     fit(markers) {
       if (! this.map) {
+        return;
+      }
+
+      if (this.origin) {
+        this.showView(mapViewForPoints(nearbyMapPoints(this.origin, this.visible)));
+
         return;
       }
 

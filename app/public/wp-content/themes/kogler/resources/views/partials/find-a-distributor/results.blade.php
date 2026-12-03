@@ -15,10 +15,15 @@
   </script>
 
   <div class="container">
-    <form class="grid gap-4 min-[1000px]:grid-cols-[minmax(0,1.4fr)_minmax(8rem,0.6fr)_minmax(12rem,0.9fr)_auto] min-[1000px]:items-end" role="search" @submit.prevent>
+    <form class="grid gap-4 min-[1000px]:grid-cols-[minmax(0,1.4fr)_minmax(7rem,0.45fr)_minmax(7rem,0.5fr)_minmax(10rem,0.9fr)_auto] min-[1000px]:items-end" role="search" @submit.prevent>
       <div>
         <label class="block text-sm font-semibold" for="distributor-search">Search</label>
         <input id="distributor-search" class="mt-2 w-full rounded-xl border border-dark-blue/10 bg-white px-4 py-3 text-dark-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="search" placeholder="Find a Distributor" x-model="query" autocomplete="off">
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold" for="distributor-zip">ZIP Code</label>
+        <input id="distributor-zip" class="mt-2 w-full rounded-xl border border-dark-blue/10 bg-white px-4 py-3 text-dark-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="10" spellcheck="false" x-model="zip" @blur="padZip()" :aria-invalid="zipNote !== '' ? 'true' : 'false'" aria-describedby="distributor-zip-note">
       </div>
 
       <div>
@@ -45,6 +50,8 @@
         <button class="inline-flex items-center justify-center rounded-full border border-dark-blue/10 bg-white px-5 py-3 text-sm font-semibold text-dark-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="button" @click="clear()">Clear</button>
         <p class="m-0 text-sm font-semibold" aria-live="polite" x-text="countLabel">{{ $countLabel }}</p>
       </div>
+
+      <p id="distributor-zip-note" class="col-span-full m-0 text-sm font-semibold" x-show="zipNote" x-cloak role="status" x-text="zipNote"></p>
     </form>
 
     {{--
@@ -65,6 +72,7 @@
             >
               <p class="m-0 text-sm font-semibold text-primary" x-show="loc.distributor" x-text="loc.distributor"></p>
               <h6 class="mb-2 mt-1 text-dark-blue" x-text="loc.name"></h6>
+              <p class="m-0 mb-3 text-sm font-semibold text-dark-blue/70" x-show="loc.miles != null" x-text="milesLabel(loc.miles)"></p>
               <p class="mb-4 text-dark-blue/80" x-show="loc.address" x-text="loc.address"></p>
               <p class="mb-3" x-show="loc.phone && loc.tel">
                 <a class="font-semibold text-dark-blue no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="'tel:' + loc.tel" x-text="loc.phone" @click.stop></a>
