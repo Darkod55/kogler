@@ -56,6 +56,27 @@ export function enableClusterMarkerClick(marker) {
   return marker;
 }
 
+export const CARD_BATCH = 10;
+
+/**
+ * How many cards to draw. A pin past the current page reveals whole
+ * batches until that location is included.
+ */
+export function cardsToDraw(total, targetIndex = -1, batch = CARD_BATCH) {
+  const totalCount = Math.max(0, Number(total) || 0);
+  const page = Math.max(1, Number(batch) || CARD_BATCH);
+  const base = Math.min(page, totalCount);
+
+  if (targetIndex < 0 || totalCount === 0) {
+    return base;
+  }
+
+  const index = Math.min(targetIndex, totalCount - 1);
+  const throughTarget = Math.ceil((index + 1) / page) * page;
+
+  return Math.min(Math.max(base, throughTarget), totalCount);
+}
+
 export function filterLocations(locations, query, state, distributor) {
   const q = String(query || '').trim().toLowerCase();
   const digits = q.replace(/\D/g, '');
@@ -131,6 +152,7 @@ export function registerDistributorFinder(Alpine) {
     state: '',
     distributor: '',
     active: 0,
+    drawn: CARD_BATCH,
     apiKey: '',
     showMap: false,
     mapReady: false,
@@ -158,9 +180,20 @@ export function registerDistributorFinder(Alpine) {
       this.distributors = Array.isArray(data.distributors) ? data.distributors : [];
       this.apiKey = typeof data.key === 'string' ? data.key : '';
 
-      this.$watch('query', () => this.syncMarkers());
-      this.$watch('state', () => this.syncMarkers());
-      this.$watch('distributor', () => this.syncMarkers());
+      this.$watch('query', () => {
+        this.resetDrawn();
+        this.syncMarkers();
+      });
+      this.$watch('state', () => {
+        this.resetDrawn();
+        this.syncMarkers();
+      });
+      this.$watch('distributor', () => {
+        this.resetDrawn();
+        this.syncMarkers();
+      });
+
+      this.$nextTick(() => this.watchListEnd());
 
       if (this.apiKey !== '') {
         this.showMap = true;
@@ -176,6 +209,61 @@ export function registerDistributorFinder(Alpine) {
       const count = this.visible.length;
 
       return count === 1 ? '1 location' : `${count} locations`;
+    },
+
+    get shown() {
+      return this.visible.slice(0, this.drawn);
+    },
+
+    resetDrawn() {
+      this.drawn = cardsToDraw(this.visible.length);
+    },
+
+    revealMore() {
+      if (this.drawn >= this.visible.length) {
+        return;
+      }
+
+      this.drawn = Math.min(this.drawn + CARD_BATCH, this.visible.length);
+      this.$nextTick(() => {
+        const end = this.$refs.more;
+
+        if (! end || this.drawn >= this.visible.length) {
+          return;
+        }
+
+        const rect = end.getBoundingClientRect();
+
+        if (rect.top <= window.innerHeight + 240) {
+          this.revealMore();
+        }
+      });
+    },
+
+    revealUntil(id) {
+      const index = this.visible.findIndex((location) => location.id === id);
+
+      if (index < 0) {
+        return;
+      }
+
+      this.drawn = cardsToDraw(this.visible.length, index);
+    },
+
+    watchListEnd() {
+      const end = this.$refs.more;
+
+      if (! end || typeof IntersectionObserver === 'undefined') {
+        return;
+      }
+
+      this.listEnd = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          this.revealMore();
+        }
+      }, { root: null, rootMargin: '240px 0px' });
+
+      this.listEnd.observe(end);
     },
 
     clear() {
@@ -270,6 +358,7 @@ export function registerDistributorFinder(Alpine) {
     focusCard(id) {
       this.active = id;
       this.panTo(id);
+      this.revealUntil(id);
       this.$nextTick(() => {
         const card = document.getElementById(`distributor-card-${id}`);
 

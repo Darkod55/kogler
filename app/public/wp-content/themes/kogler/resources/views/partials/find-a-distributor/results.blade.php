@@ -56,7 +56,7 @@
     <div class="mt-8 grid grid-cols-1 gap-6" :class="showMap && 'min-[1000px]:grid-cols-2'">
       <div class="order-2 min-w-0 min-[1000px]:order-1">
         <div class="grid grid-cols-1 gap-4 min-[1000px]:grid-cols-2" id="distributor-results">
-          <template x-for="loc in visible" :key="loc.id">
+          <template x-for="loc in shown" :key="loc.id">
             <article
               class="scroll-mt-[calc(var(--site-header-h,7rem)+1rem)] rounded-3xl bg-white p-6 outline outline-2 outline-offset-2"
               :id="'distributor-card-' + loc.id"
@@ -76,6 +76,7 @@
               </p>
             </article>
           </template>
+          <div x-ref="more" class="col-span-full h-px" x-show="drawn < visible.length" aria-hidden="true"></div>
         </div>
       </div>
 
