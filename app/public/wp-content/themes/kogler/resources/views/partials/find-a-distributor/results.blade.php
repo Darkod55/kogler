@@ -81,12 +81,35 @@
 
       <div class="order-1 min-w-0 min-[1000px]:order-2" x-show="showMap" x-cloak>
         <div class="h-[260px] w-full min-[1000px]:sticky min-[1000px]:top-[calc(var(--site-header-h,7rem)+1rem)] min-[1000px]:h-[calc(100svh-var(--site-header-h,7rem)-2rem)]">
-          <div
-            class="h-full w-full overflow-hidden rounded-3xl bg-light-blue"
-            x-ref="map"
-            role="region"
-            aria-label="{{ __('Map', 'sage') }}"
-          ></div>
+          <div class="relative h-full w-full">
+            <div
+              class="h-full w-full overflow-hidden rounded-3xl bg-light-blue"
+              x-ref="map"
+              role="region"
+              aria-label="{{ __('Map', 'sage') }}"
+            ></div>
+            <div
+              x-ref="popup"
+              x-show="popup"
+              x-cloak
+              class="absolute z-20 w-[min(100%,16rem)] rounded-2xl border border-dark-blue/10 bg-white p-4 text-dark-blue"
+              @mouseenter="holdPopup()"
+              @mouseleave="scheduleHidePopup()"
+              @click.stop
+            >
+              <p class="m-0 text-sm font-semibold text-primary" x-show="popup?.distributor" x-text="popup?.distributor"></p>
+              <h6 class="mb-2 mt-1 text-dark-blue" x-show="popup?.name" x-text="popup?.name"></h6>
+              <p class="mb-3 text-dark-blue/80" x-show="popup?.address" x-text="popup?.address"></p>
+              <p class="mb-3" x-show="popup?.phone && popup?.tel">
+                <a class="font-semibold text-dark-blue no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="'tel:' + (popup?.tel || '')" x-text="popup?.phone"></a>
+              </p>
+              <p class="m-0" x-show="popup?.directions">
+                <a class="font-semibold text-primary no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :href="popup?.directions || '#'" target="_blank" rel="noopener noreferrer">
+                  Directions<span class="sr-only"> {{ __('(opens in a new tab)', 'sage') }}</span>
+                </a>
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -3,6 +3,39 @@
  * an ACF Google Maps key is present, and the list still works if Maps does not.
  */
 
+/**
+ * Keep the popup inside the map box. Prefer above the pin, then below,
+ * and shift sideways when the pin is near an edge.
+ */
+export function popupPlacement(point, size, mapSize, gap = 12) {
+  const margin = 8;
+  let left = point.x;
+  let top = point.y - gap;
+  let translateX = -50;
+  let translateY = -100;
+
+  if (top - size.height < margin) {
+    translateY = 0;
+    top = point.y + gap;
+
+    if (top + size.height > mapSize.height - margin) {
+      top = Math.max(margin, mapSize.height - size.height - margin);
+    }
+  }
+
+  const half = size.width / 2;
+
+  if (point.x - half < margin) {
+    translateX = 0;
+    left = margin;
+  } else if (point.x + half > mapSize.width - margin) {
+    translateX = -100;
+    left = mapSize.width - margin;
+  }
+
+  return { left, top, translateX, translateY };
+}
+
 export function filterLocations(locations, query, state, distributor) {
   const q = String(query || '').trim().toLowerCase();
   const digits = q.replace(/\D/g, '');
@@ -84,6 +117,11 @@ export function registerDistributorFinder(Alpine) {
     map: null,
     clusterer: null,
     markerById: null,
+    popup: null,
+    popupPinned: false,
+    popupMarker: null,
+    hideTimer: null,
+    projector: null,
 
     boot(node) {
       let data = {};
@@ -124,6 +162,67 @@ export function registerDistributorFinder(Alpine) {
       this.state = '';
       this.distributor = '';
       this.active = 0;
+      this.hidePopup();
+    },
+
+    openPopup(location, marker, pinned) {
+      window.clearTimeout(this.hideTimer);
+      this.popup = location;
+      this.popupMarker = marker;
+      this.popupPinned = pinned;
+      this.$nextTick(() => this.placePopup());
+    },
+
+    holdPopup() {
+      window.clearTimeout(this.hideTimer);
+    },
+
+    scheduleHidePopup() {
+      if (this.popupPinned) {
+        return;
+      }
+
+      window.clearTimeout(this.hideTimer);
+      this.hideTimer = window.setTimeout(() => this.hidePopup(), 250);
+    },
+
+    hidePopup() {
+      window.clearTimeout(this.hideTimer);
+      this.popup = null;
+      this.popupPinned = false;
+      this.popupMarker = null;
+    },
+
+    placePopup(retry = true) {
+      const el = this.$refs.popup;
+      const projection = this.projector?.getProjection?.();
+      const marker = this.popupMarker;
+
+      if (!el || !projection || !marker || !this.popup) {
+        return;
+      }
+
+      if ((el.offsetWidth === 0 || el.offsetHeight === 0) && retry) {
+        window.requestAnimationFrame(() => this.placePopup(false));
+
+        return;
+      }
+
+      const point = projection.fromLatLngToContainerPixel(marker.getPosition());
+
+      if (!point) {
+        return;
+      }
+
+      const placed = popupPlacement(
+        point,
+        { width: el.offsetWidth, height: el.offsetHeight },
+        { width: this.$refs.map?.clientWidth || 0, height: this.$refs.map?.clientHeight || 0 },
+      );
+
+      el.style.left = `${placed.left}px`;
+      el.style.top = `${placed.top}px`;
+      el.style.transform = `translate(${placed.translateX}%, ${placed.translateY}%)`;
     },
 
     select(id) {
@@ -180,6 +279,19 @@ export function registerDistributorFinder(Alpine) {
           fullscreenControl: true,
         });
         this.markerById = new Map();
+        this.projector = new window.google.maps.OverlayView();
+        this.projector.onAdd = () => {};
+        this.projector.onRemove = () => {};
+        this.projector.draw = () => this.placePopup();
+        this.projector.setMap(this.map);
+        this.map.addListener('idle', () => this.placePopup());
+        this.map.addListener('click', () => {
+          if (this.ignoreMapClick) {
+            return;
+          }
+
+          this.hidePopup();
+        });
 
         this.locations.forEach((location) => {
           if (typeof location.lat !== 'number' || typeof location.lng !== 'number') {
@@ -188,9 +300,20 @@ export function registerDistributorFinder(Alpine) {
 
           const marker = new window.google.maps.Marker({
             position: { lat: location.lat, lng: location.lng },
-            title: location.name || location.distributor,
           });
-          marker.addListener('click', () => this.focusCard(location.id));
+          marker.addListener('mouseover', () => {
+            const keepPinned = this.popupPinned && this.popup?.id === location.id;
+            this.openPopup(location, marker, keepPinned);
+          });
+          marker.addListener('mouseout', () => this.scheduleHidePopup());
+          marker.addListener('click', () => {
+            this.ignoreMapClick = true;
+            this.openPopup(location, marker, true);
+            this.focusCard(location.id);
+            window.setTimeout(() => {
+              this.ignoreMapClick = false;
+            }, 0);
+          });
           this.markerById.set(location.id, marker);
         });
 
@@ -210,6 +333,10 @@ export function registerDistributorFinder(Alpine) {
 
       if (this.active && ! this.visible.some((location) => location.id === this.active)) {
         this.active = 0;
+      }
+
+      if (this.popup && ! this.visible.some((location) => location.id === this.popup.id)) {
+        this.hidePopup();
       }
 
       const markers = [];
