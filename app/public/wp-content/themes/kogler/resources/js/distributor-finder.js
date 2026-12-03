@@ -319,6 +319,10 @@ export function registerDistributorFinder(Alpine) {
 
         this.clusterer = new MarkerClusterer({ map: this.map, markers: [] });
         this.mapReady = true;
+        this.mapWidth = canvas.clientWidth;
+        this.mapHeight = canvas.clientHeight;
+        this.resizeObserver = new ResizeObserver(() => this.onMapResize());
+        this.resizeObserver.observe(canvas);
         this.syncMarkers();
       } catch (error) {
         this.showMap = false;
@@ -356,6 +360,38 @@ export function registerDistributorFinder(Alpine) {
       }
 
       this.fit(markers);
+    },
+
+    onMapResize() {
+      const canvas = this.$refs.map;
+
+      if (! this.map || ! canvas || ! window.google?.maps?.event) {
+        return;
+      }
+
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+
+      if (width === this.mapWidth && height === this.mapHeight) {
+        return;
+      }
+
+      this.mapWidth = width;
+      this.mapHeight = height;
+      window.google.maps.event.trigger(this.map, 'resize');
+
+      const markers = [];
+
+      this.visible.forEach((location) => {
+        const marker = this.markerById?.get(location.id);
+
+        if (marker) {
+          markers.push(marker);
+        }
+      });
+
+      this.fit(markers);
+      this.placePopup();
     },
 
     fit(markers) {

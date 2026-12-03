@@ -80,7 +80,7 @@
       </div>
 
       <div class="order-1 min-w-0 min-[1000px]:order-2" x-show="showMap" x-cloak>
-        <div class="h-[260px] w-full min-[1000px]:sticky min-[1000px]:top-[calc(var(--site-header-h,7rem)+1rem)] min-[1000px]:h-[calc(100svh-var(--site-header-h,7rem)-2rem)]">
+        <div class="aspect-[4/3] w-full min-[1000px]:sticky min-[1000px]:top-[calc(var(--site-header-h,7rem)+1rem)]">
           <div class="relative h-full w-full">
             <div
               class="h-full w-full overflow-hidden rounded-3xl bg-light-blue"
